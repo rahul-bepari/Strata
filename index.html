@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<title>STRATA — Procedural Terrain Survey</title>
+
+<!-- Type system: a geometric display/label face + a monospace "instrument readout" face -->
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+
+<link rel="stylesheet" href="style.css" />
+</head>
+<body>
+
+  <!-- ============================================================
+       LOADING SCREEN
+       Shown while the WebGL context is created and the raymarching
+       fragment shader is compiled + linked. Real progress steps are
+       reported by script.js as each stage completes.
+  ============================================================= -->
+  <div id="loading-screen">
+    <div class="loading-inner">
+      <div class="loading-mark">
+        <svg viewBox="0 0 120 120" width="72" height="72" aria-hidden="true">
+          <circle cx="60" cy="60" r="52" class="ring ring-a" />
+          <circle cx="60" cy="60" r="38" class="ring ring-b" />
+          <circle cx="60" cy="60" r="24" class="ring ring-c" />
+        </svg>
+      </div>
+      <div class="loading-title">STRATA</div>
+      <div class="loading-sub">procedural terrain survey system</div>
+      <div class="loading-bar-track">
+        <div class="loading-bar-fill" id="loading-bar-fill"></div>
+      </div>
+      <div class="loading-status" id="loading-status">initializing context&hellip;</div>
+    </div>
+  </div>
+
+  <!-- ============================================================
+       SCENE CANVAS
+       A single fullscreen WebGL canvas. Everything you see on it —
+       terrain, lighting, sky, weather — is computed per-pixel inside
+       the fragment shader in script.js. No mesh data is ever sent
+       from JavaScript; only camera + world-state uniforms.
+  ============================================================= -->
+  <canvas id="scene"></canvas>
+
+  <!-- ============================================================
+       HUD — heads-up instrumentation overlay
+  ============================================================= -->
+  <div id="hud" class="hidden">
+
+    <!-- top-left: survey identity + performance readout -->
+    <div class="panel panel-topo panel-tl">
+      <div class="panel-header">
+        <span>SURVEY DATA</span>
+      </div>
+      <div class="readout-row">
+        <span class="readout-label">SEED</span>
+        <span class="readout-value" id="seed-value">000000</span>
+      </div>
+      <div class="readout-row">
+        <span class="readout-label">FPS</span>
+        <span class="readout-value" id="fps-value">00</span>
+      </div>
+      <div class="readout-row">
+        <span class="readout-label">ALT</span>
+        <span class="readout-value" id="alt-value">0.0</span>
+      </div>
+      <button id="regenerate-btn" class="btn-primary">
+        <span class="btn-icon">&#8635;</span> REGENERATE WORLD
+      </button>
+    </div>
+
+    <!-- top-right: compass -->
+    <div class="panel panel-topo panel-tr">
+      <div class="panel-header"><span>HEADING</span></div>
+      <div class="compass">
+        <svg viewBox="0 0 140 140" width="120" height="120" id="compass-svg">
+          <circle cx="70" cy="70" r="62" class="compass-ring-outer" />
+          <circle cx="70" cy="70" r="46" class="compass-ring-inner" />
+          <g id="compass-rotor">
+            <line x1="70" y1="12" x2="70" y2="128" class="compass-crosshair" />
+            <line x1="12" y1="70" x2="128" y2="70" class="compass-crosshair" />
+            <text x="70" y="24" class="compass-label" text-anchor="middle">N</text>
+            <text x="70" y="122" class="compass-label" text-anchor="middle">S</text>
+            <text x="22" y="74" class="compass-label" text-anchor="middle">W</text>
+            <text x="118" y="74" class="compass-label" text-anchor="middle">E</text>
+          </g>
+          <polygon points="70,20 65,34 75,34" class="compass-needle" />
+        </svg>
+        <div class="compass-heading" id="heading-value">000&deg;</div>
+      </div>
+    </div>
+
+    <!-- bottom-center: control panel -->
+    <div class="panel panel-topo panel-bottom">
+      <div class="panel-header"><span>ENVIRONMENT CONTROLS</span></div>
+
+      <!-- weather presets: quick jumps that drive the fine sliders below -->
+      <div class="preset-row" id="preset-row">
+        <button class="preset-btn active" data-preset="clear">CLEAR</button>
+        <button class="preset-btn" data-preset="foggy">FOGGY</button>
+        <button class="preset-btn" data-preset="sunset">SUNSET</button>
+        <button class="preset-btn" data-preset="night">NIGHT</button>
+      </div>
+
+      <div class="control-grid">
+        <div class="control">
+          <label for="time-slider">TIME OF DAY <span id="time-slider-value" class="control-value">12:00</span></label>
+          <input type="range" id="time-slider" min="0" max="1000" value="500" />
+        </div>
+        <div class="control">
+          <label for="fog-slider">FOG DENSITY <span id="fog-slider-value" class="control-value">0.010</span></label>
+          <input type="range" id="fog-slider" min="0" max="1000" value="90" />
+        </div>
+        <div class="control">
+          <label for="dist-slider">RENDER DISTANCE <span id="dist-slider-value" class="control-value">380</span></label>
+          <input type="range" id="dist-slider" min="100" max="1000" value="380" />
+        </div>
+      </div>
+    </div>
+
+    <!-- bottom-right: screenshot -->
+    <button id="screenshot-btn" class="panel panel-topo icon-btn" title="Capture screenshot">
+      <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+        <path d="M4 7h3l1.5-2h7L17 7h3a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1z" fill="none" stroke="currentColor" stroke-width="1.6"/>
+        <circle cx="12" cy="13" r="3.6" fill="none" stroke="currentColor" stroke-width="1.6"/>
+      </svg>
+    </button>
+
+    <!-- bottom-left: movement hint, fades out after first input -->
+    <div class="panel panel-topo panel-hint" id="hint-panel">
+      <div class="panel-header"><span>NAVIGATION</span></div>
+      <div class="hint-line"><b>CLICK</b> canvas to engage look controls</div>
+      <div class="hint-line"><b>W A S D</b> move &nbsp; <b>SPACE / SHIFT</b> up / down</div>
+      <div class="hint-line"><b>MOUSE</b> look &nbsp; <b>ESC</b> release cursor</div>
+    </div>
+
+  </div>
+
+  <!-- ============================================================
+       SCREENSHOT RESULT TOAST
+       Appears after a capture with a download link.
+  ============================================================= -->
+  <div id="screenshot-toast" class="screenshot-toast hidden">
+    <img id="screenshot-preview" alt="Captured terrain screenshot preview" />
+    <div class="screenshot-toast-body">
+      <div class="screenshot-toast-title">SURVEY IMAGE CAPTURED</div>
+      <a id="screenshot-download" class="btn-primary" download="strata-survey.png">DOWNLOAD PNG</a>
+      <button id="screenshot-dismiss" class="btn-ghost">DISMISS</button>
+    </div>
+  </div>
+
+  <script src="script.js"></script>
+</body>
+</html>
